@@ -20,23 +20,24 @@ Zero cloud servers, zero ads, zero tracking, no app install required — print s
 
 ## 🖨️ Supported Printers & Hardware
 
-CatPrint supports any **58mm / 2-inch** portable BLE thermal printer using the standard **`0x5178` header framing protocol** (384 dots per line at 203 DPI) and primary GATT Service `0000AE30-0000-1000-8000-00805F9B34FB` (or `0xAF30`).
+CatPrint supports **58mm / 2-inch** portable BLE thermal printers (384 dots per line at 203 DPI) across two BLE protocols:
+- **Cat / FunPrint (`0x5178` framing)** over GATT Service `0000AE30-0000-1000-8000-00805F9B34FB` (or `0xAF30`)
+- **Fichero / Crafts&Co / LuckPrinter (ESC/POS `GS v 0` + `10 FF` extensions)** over GATT Service `0000FF00-0000-1000-8000-00805F9B34FB`
 
 ### Verified Compatible Models
 
-| Hardware Family | Model Numbers / Series | Default Advertised BLE Names | Recommended Feed Mode |
+| Hardware Family | Model Numbers / Series | Default Advertised BLE Names | Recommended Feed Mode / Protocol |
 | :--- | :--- | :--- | :--- |
 | **FunPrint / MX-Series** | `MX05`, `MX06`, `MX08`, `MX09`, `MX10`, `MXTP` | `MX05`, `MX06`, `MX08`, `MX09`, `MX10`, `MXTP`, `FunPrint`, `Fun Print` | **Blank Lines Workaround** *(bypasses firmware feed bug)* |
 | **BQ / Q Series** | `BQ05`, `Q5`, `C9`, `C13`, `C15`, `C17` | `BQ05`, `Q5`, `Print...` | Blank Lines Workaround |
 | **iPrint & Cat Printers** | `GB01`, `GB02`, `GB03`, `GT01`, `YT01` | `GB01`, `GB02`, `GB03`, `GT01`, `YT01`, `CAT-xxxx` | Hardware Command `0xA1` or Blank Lines |
 | **WalkPrint Series** | `WalkPrint`, `X5`, `X6` | `WalkPrint`, `WALK` | Hardware Command `0xA1` or Blank Lines |
-| **Generic 58mm BLE Printers** | Any 384-dot thermal printer utilizing `AE30`/`AF30` services | Prefix `PRINT`, `Print`, `BLE_...` | Configurable in UI |
+| **Fichero / Crafts&Co** | `FICHERO CRAFTS&CO\|4777` *(LuckPrinter / AiYin)* | `FICHERO CRAFTS&CO\|4777`, `FICHERO...`, `CRAFTS...` | Auto-Detect (`FF00`/`FF02`, Lujiang `F103` or AiYin `FE01`) |
+| **Generic 58mm BLE Printers** | Any 384-dot thermal printer utilizing `AE30`/`AF30` or `FF00` services | Prefix `PRINT`, `Print`, `BLE_...` | Configurable in UI |
 
 ### BLE Technical Specifications
-- **Primary GATT Service UUID**: `0000AE30-0000-1000-8000-00805F9B34FB` (fallback: `0000AF30-...`)
-- **Write Characteristic UUID**: `0000AE01-0000-1000-8000-00805F9B34FB` (`writeWithoutResponse` required for FunPrint/MX)
-- **Notify Characteristic UUID**: `0000AE02-0000-1000-8000-00805F9B34FB`
-- **Framing Protocol**: `[0x51, 0x78, cmd, len_low, len_high, payload..., crc8, 0xFF]` (CRC-8 polynomial `0x07`, initial `0x00`)
+- **Cat / FunPrint GATT**: Service `0xAE30` / `0xAF30`, Write `0xAE01`, Notify `0xAE02`, framing `[0x51, 0x78, cmd, 0x00, lenL, lenH, payload..., crc8, 0xFF]` (CRC-8 poly `0x07`, LSB-first)
+- **Fichero / Crafts&Co / LuckPrinter GATT**: Service `0xFF00`, Write `0xFF02`, Notify `0xFF01` (optional `0xFF03`), `10 FF` control commands + ESC/POS `GS v 0` (`1D 76 30`) raster bitmaps (MSB-first, MTU-chunked)
 - **Printhead Geometry**: 384 dots per line (48 bytes per row) @ 203 DPI (8 dots/mm)
 - **Media Support**: 57 mm continuous rolls and 50×15 mm, 52×15 mm, 52×30 mm die-cut sticker rolls
 

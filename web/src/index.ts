@@ -7,6 +7,18 @@ export {
   LATTICE_START_PAYLOAD,
 } from './protocol/command.ts';
 export {
+  BIT_REVERSE_TABLE,
+  chunkBytes,
+  lsbLinesToMsbRaster,
+  LuckPrinterCommand,
+  reverseByteBits,
+  type LuckPrinterDensity,
+  type LuckPrinterPaperType,
+  type LuckPrinterVariant,
+  type LuckPrintJob,
+  type LuckPrintJobOptions,
+} from './protocol/luckPrinterCommand.ts';
+export {
   evaluatePaperFit,
   getGapInDots,
   getHeightInDots,
@@ -45,5 +57,7 @@ export {
   type CatPrinterEvents,
   type FeedMode,
   type PrinterConnectionState,
+  type PrinterProtocol,
   type PrinterSettings,
+  type ResolvedPrinterProtocol,
 } from './service/catPrinterService.ts';

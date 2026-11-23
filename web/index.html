@@ -94,7 +94,8 @@
                 <div class="supported-printers-box">
                   <p class="caption-text"><strong>FunPrint &amp; MX Series:</strong> MX05, MX06, MX08, MX09, MX10, MXTP, BQ05, Q5, FunPrint</p>
                   <p class="caption-text"><strong>iPrint &amp; Cat Series:</strong> GB01, GB02, GB03, GT01, YT01, WalkPrint</p>
-                  <p class="caption-text"><strong>Universal Standard:</strong> Any 58mm / 203 DPI thermal printer using 0x5178 framing and service AE30 / AF30.</p>
+                  <p class="caption-text"><strong>Fichero &amp; Crafts&amp;Co:</strong> FICHERO CRAFTS&amp;CO|4777 (LuckPrinter / AiYin, GATT FF00/FF02)</p>
+                  <p class="caption-text"><strong>Universal Standard:</strong> Any 58mm / 203 DPI thermal printer using 0x5178 (AE30/AF30) or LuckPrinter ESC/POS (FF00).</p>
                 </div>
               </div>
             </details>
@@ -213,6 +214,16 @@
           <details class="disclosure">
             <summary>Hardware &amp; Darkness Settings</summary>
             <div class="disclosure-body stack-sm">
+              <div class="field-stack">
+                <label for="select-protocol" class="field-label">Printer Protocol:</label>
+                <select id="select-protocol" class="select-input">
+                  <option value="auto">Auto-Detect (Recommended)</option>
+                  <option value="cat">Cat / FunPrint (0x5178 / AE30)</option>
+                  <option value="luckLujiang">Fichero / Crafts&amp;Co (LuckPrinter F103)</option>
+                  <option value="luckAiYin">Fichero / AiYin (FE01)</option>
+                </select>
+              </div>
+
               <div class="field-stack">
                 <label for="select-feed-mode" class="field-label">Paper Feed Mode:</label>
                 <select id="select-feed-mode" class="select-input">

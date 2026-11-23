@@ -27,12 +27,14 @@ import {
   CatPrinterService,
   type FeedMode,
   type PrinterConnectionState,
+  type PrinterProtocol,
 } from './service/catPrinterService.ts';
 
 const STORAGE_KEY = 'catprint_web_preferences_v1';
 
 interface SavedPreferences {
   targetDeviceName: string;
+  protocol: PrinterProtocol;
   selectedPresetId: string;
   customWidthMm: number;
   customHeightMm: number;
@@ -104,6 +106,7 @@ export function initCatPrintApp(): void {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedPreferences>;
       if (parsed.targetDeviceName) service.settings.targetDeviceName = parsed.targetDeviceName;
+      if (parsed.protocol) service.settings.protocol = parsed.protocol;
       if (parsed.selectedPresetId) selectedPresetId = parsed.selectedPresetId;
       if (typeof parsed.customWidthMm === 'number') customWidthMm = parsed.customWidthMm;
       if (typeof parsed.customHeightMm === 'number') customHeightMm = parsed.customHeightMm;
@@ -134,6 +137,7 @@ export function initCatPrintApp(): void {
     try {
       const prefs: SavedPreferences = {
         targetDeviceName: service.settings.targetDeviceName,
+        protocol: service.settings.protocol,
         selectedPresetId,
         customWidthMm,
         customHeightMm,
@@ -187,6 +191,7 @@ export function initCatPrintApp(): void {
   const btnRetractNow = getEl<HTMLButtonElement>('btn-retract-now');
   const btnFeedNow = getEl<HTMLButtonElement>('btn-feed-now');
   const btnAdvanceLabel = getEl<HTMLButtonElement>('btn-advance-label');
+  const selectProtocol = getEl<HTMLSelectElement>('select-protocol');
   const selectFeedMode = getEl<HTMLSelectElement>('select-feed-mode');
   const inputFeedAmount = getEl<HTMLInputElement>('input-feed-amount');
   const inputRetractAmount = getEl<HTMLInputElement>('input-retract-amount');
@@ -306,6 +311,7 @@ export function initCatPrintApp(): void {
       btn.setAttribute('aria-pressed', String(active));
     });
 
+    selectProtocol.value = service.settings.protocol;
     selectFeedMode.value = service.settings.feedMode;
     inputFeedAmount.value = String(service.settings.feedAmount);
     inputRetractAmount.value = String(service.settings.retractAmount);
@@ -621,6 +627,11 @@ export function initCatPrintApp(): void {
     const paper = getCurrentPaper();
     const pitch = getPitchInDots(paper) ?? 184;
     void service.advanceLabelNow(pitch);
+  });
+
+  selectProtocol.addEventListener('change', () => {
+    service.settings.protocol = selectProtocol.value as PrinterProtocol;
+    savePreferences();
   });
 
   selectFeedMode.addEventListener('change', () => {

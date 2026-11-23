@@ -1,7 +1,9 @@
 import { CatPrinterCommand } from '../protocol/command.ts';
+import { LuckPrinterCommand, type LuckPrinterVariant } from '../protocol/luckPrinterCommand.ts';
 
 /**
- * Web Bluetooth Printing Service for Cat / FunPrint / iPrint BLE thermal printers.
+ * Web Bluetooth Printing Service for Cat / FunPrint / iPrint (`AE30`) and
+ * Fichero / Crafts&Co / LuckPrinter (`FF00`) BLE thermal printers.
  * Ported from `Sources/CatPrinterEngine/BLEPrinterManager.swift` for Chrome's `navigator.bluetooth` API.
  */
 
@@ -14,8 +16,12 @@ export type PrinterConnectionState =
 
 export type FeedMode = 'blankLines' | 'nativeCommand';
 
+export type PrinterProtocol = 'auto' | 'cat' | 'luckLujiang' | 'luckAiYin';
+export type ResolvedPrinterProtocol = Exclude<PrinterProtocol, 'auto'>;
+
 export interface PrinterSettings {
   targetDeviceName: string;
+  protocol: PrinterProtocol;
   feedMode: FeedMode;
   feedAmount: number;
   feedAfterPrint: boolean;
@@ -45,13 +51,17 @@ function formatHex(bytes: Uint8Array): string {
 }
 
 export class CatPrinterService {
-  // Known BLE Services for Cat & FunPrint
+  // Known BLE Services for Cat & FunPrint (0xAE30 / 0xAF30) and Fichero / LuckPrinter (0xFF00)
   public static readonly SERVICE_UUID_AE30 = '0000ae30-0000-1000-8000-00805f9b34fb';
   public static readonly SERVICE_UUID_AF30 = '0000af30-0000-1000-8000-00805f9b34fb';
+  public static readonly SERVICE_UUID_FF00 = '0000ff00-0000-1000-8000-00805f9b34fb';
 
   // Known BLE Characteristics
   public static readonly CHAR_UUID_AE01 = '0000ae01-0000-1000-8000-00805f9b34fb';
   public static readonly CHAR_UUID_AE02 = '0000ae02-0000-1000-8000-00805f9b34fb';
+  public static readonly CHAR_UUID_FF01 = '0000ff01-0000-1000-8000-00805f9b34fb';
+  public static readonly CHAR_UUID_FF02 = '0000ff02-0000-1000-8000-00805f9b34fb';
+  public static readonly CHAR_UUID_FF03 = '0000ff03-0000-1000-8000-00805f9b34fb';
 
   // Advertised device name prefixes (case-sensitive in Web Bluetooth filters)
   public static readonly KNOWN_NAME_PREFIXES: ReadonlyArray<string> = [
@@ -72,10 +82,15 @@ export class CatPrinterService {
     'IPRINT',
     'Walk',
     'WALK',
+    'FICHERO',
+    'Fichero',
+    'CRAFTS',
+    'Crafts',
   ];
 
   public settings: PrinterSettings = {
     targetDeviceName: 'MX06',
+    protocol: 'auto',
     feedMode: 'blankLines',
     feedAmount: 80, // lines or steps
     feedAfterPrint: true,
@@ -86,12 +101,14 @@ export class CatPrinterService {
   };
 
   private _connectionState: PrinterConnectionState = 'disconnected';
+  private _detectedProtocol: ResolvedPrinterProtocol = 'cat';
   private _printProgress: number = 0;
   private _logMessages: string[] = [];
   private _device: BluetoothDevice | null = null;
   private _server: BluetoothRemoteGATTServer | null = null;
   private _writeCharacteristic: BluetoothRemoteGATTCharacteristic | null = null;
   private _notifyCharacteristic: BluetoothRemoteGATTCharacteristic | null = null;
+  private _extraNotifyCharacteristic: BluetoothRemoteGATTCharacteristic | null = null;
   private _preferWriteWithoutResponse: boolean = true;
   private _isPrintingCancelled: boolean = false;
 
@@ -147,6 +164,18 @@ export class CatPrinterService {
 
   public get connectedPrinterName(): string | null {
     return this._device?.name || (this._connectionState === 'connected' ? this.settings.targetDeviceName : null);
+  }
+
+  public get detectedProtocol(): ResolvedPrinterProtocol {
+    return this._detectedProtocol;
+  }
+
+  public get resolvedProtocol(): ResolvedPrinterProtocol {
+    return this.settings.protocol === 'auto' ? this._detectedProtocol : this.settings.protocol;
+  }
+
+  private getLuckVariant(protocol: ResolvedPrinterProtocol): LuckPrinterVariant {
+    return protocol === 'luckAiYin' ? 'aiyin' : 'lujiang';
   }
 
   public get printProgress(): number {
@@ -219,6 +248,7 @@ export class CatPrinterService {
     const optionalServices = [
       CatPrinterService.SERVICE_UUID_AE30,
       CatPrinterService.SERVICE_UUID_AF30,
+      CatPrinterService.SERVICE_UUID_FF00,
     ];
 
     this.setConnectionState('scanning');
@@ -234,11 +264,12 @@ export class CatPrinterService {
         };
       } else if (options?.targetNamePrefix && options.targetNamePrefix.trim().length > 0) {
         const prefix = options.targetNamePrefix.trim();
-        this.log(`Scanning for '${prefix}' or compatible Cat/FunPrint printers...`);
+        this.log(`Scanning for '${prefix}' or compatible BLE thermal printers...`);
         const filters: BluetoothLEScanFilter[] = [
           { namePrefix: prefix },
           { services: [CatPrinterService.SERVICE_UUID_AE30] },
           { services: [CatPrinterService.SERVICE_UUID_AF30] },
+          { services: [CatPrinterService.SERVICE_UUID_FF00] },
           ...CatPrinterService.KNOWN_NAME_PREFIXES.map((p) => ({ namePrefix: p })),
         ];
         requestOptions = {
@@ -246,10 +277,11 @@ export class CatPrinterService {
           optionalServices,
         };
       } else {
-        this.log('Scanning for FunPrint / Cat BLE printers...');
+        this.log('Scanning for Cat / FunPrint / Fichero BLE printers...');
         const filters: BluetoothLEScanFilter[] = [
           { services: [CatPrinterService.SERVICE_UUID_AE30] },
           { services: [CatPrinterService.SERVICE_UUID_AF30] },
+          { services: [CatPrinterService.SERVICE_UUID_FF00] },
           ...CatPrinterService.KNOWN_NAME_PREFIXES.map((p) => ({ namePrefix: p })),
         ];
         requestOptions = {
@@ -297,12 +329,18 @@ export class CatPrinterService {
     this._server = server;
     this.log(`GATT connected to '${displayName}'. Discovering printer services...`);
 
-    // Discover primary service (0xAE30 or 0xAF30 or fallback to all primary services)
+    // Discover primary service (0xAE30, 0xAF30, 0xFF00, or fallback to all primary services)
     let targetService: BluetoothRemoteGATTService | null = null;
-    for (const uuid of [CatPrinterService.SERVICE_UUID_AE30, CatPrinterService.SERVICE_UUID_AF30]) {
+    let discoveredServiceUuid: string | null = null;
+    for (const uuid of [
+      CatPrinterService.SERVICE_UUID_AE30,
+      CatPrinterService.SERVICE_UUID_AF30,
+      CatPrinterService.SERVICE_UUID_FF00,
+    ]) {
       try {
         targetService = await server.getPrimaryService(uuid);
         if (targetService) {
+          discoveredServiceUuid = uuid;
           this.log(`Discovered primary service: ${uuid.slice(4, 8).toUpperCase()}`);
           break;
         }
@@ -319,6 +357,9 @@ export class CatPrinterService {
       const services = await server.getPrimaryServices();
       for (const svc of services) {
         this.log(`Inspecting service: ${svc.uuid}`);
+        if (svc.uuid.toLowerCase() === CatPrinterService.SERVICE_UUID_FF00) {
+          discoveredServiceUuid = CatPrinterService.SERVICE_UUID_FF00;
+        }
         const chars = await svc.getCharacteristics();
         characteristics.push(...chars);
       }
@@ -326,6 +367,10 @@ export class CatPrinterService {
 
     this._writeCharacteristic = null;
     this._notifyCharacteristic = null;
+    this._extraNotifyCharacteristic = null;
+
+    let hasAe01 = false;
+    let hasFf02 = false;
 
     for (const char of characteristics) {
       const uuidLower = char.uuid.toLowerCase();
@@ -334,10 +379,20 @@ export class CatPrinterService {
       );
 
       if (uuidLower === CatPrinterService.CHAR_UUID_AE01 || uuidLower.includes('ae01')) {
+        hasAe01 = true;
         this._writeCharacteristic = char;
         this._preferWriteWithoutResponse = Boolean(char.properties.writeWithoutResponse);
         this.log(
           `Target Write Characteristic set to 0xAE01 (${
+            this._preferWriteWithoutResponse ? 'writeWithoutResponse' : 'writeWithResponse'
+          }).`
+        );
+      } else if (uuidLower === CatPrinterService.CHAR_UUID_FF02 || uuidLower.includes('ff02')) {
+        hasFf02 = true;
+        this._writeCharacteristic = char;
+        this._preferWriteWithoutResponse = Boolean(char.properties.writeWithoutResponse);
+        this.log(
+          `Target Write Characteristic set to 0xFF02 (${
             this._preferWriteWithoutResponse ? 'writeWithoutResponse' : 'writeWithResponse'
           }).`
         );
@@ -350,36 +405,60 @@ export class CatPrinterService {
         this.log(`Fallback Write Characteristic set to ${char.uuid}.`);
       }
 
-      if (uuidLower === CatPrinterService.CHAR_UUID_AE02 || char.properties.notify) {
+      if (
+        uuidLower === CatPrinterService.CHAR_UUID_AE02 ||
+        uuidLower === CatPrinterService.CHAR_UUID_FF01
+      ) {
+        this._notifyCharacteristic = char;
+      } else if (uuidLower === CatPrinterService.CHAR_UUID_FF03 && char.properties.notify) {
+        this._extraNotifyCharacteristic = char;
+      } else if (!this._notifyCharacteristic && char.properties.notify) {
         this._notifyCharacteristic = char;
       }
     }
 
     if (!this._writeCharacteristic) {
       this.disconnect();
-      throw new Error('Could not find writable BLE characteristic (0xAE01) on printer.');
+      throw new Error('Could not find writable BLE characteristic (0xAE01 / 0xFF02) on printer.');
     }
 
-    if (this._notifyCharacteristic) {
+    const isFicheroName = /fichero|crafts&co/i.test(displayName);
+    if (
+      discoveredServiceUuid === CatPrinterService.SERVICE_UUID_FF00 ||
+      (hasFf02 && !hasAe01) ||
+      (isFicheroName && !hasAe01)
+    ) {
+      this._detectedProtocol = 'luckLujiang';
+    } else {
+      this._detectedProtocol = 'cat';
+    }
+
+    const notifyTargets = [this._notifyCharacteristic, this._extraNotifyCharacteristic].filter(
+      (c): c is BluetoothRemoteGATTCharacteristic => Boolean(c)
+    );
+    for (const notifyChar of notifyTargets) {
       try {
-        await this._notifyCharacteristic.startNotifications();
-        this._notifyCharacteristic.removeEventListener(
-          'characteristicvaluechanged',
-          this._boundOnNotification
-        );
-        this._notifyCharacteristic.addEventListener(
-          'characteristicvaluechanged',
-          this._boundOnNotification
-        );
-        this.log(`Subscribed to notifications on 0xAE02.`);
+        await notifyChar.startNotifications();
+        notifyChar.removeEventListener('characteristicvaluechanged', this._boundOnNotification);
+        notifyChar.addEventListener('characteristicvaluechanged', this._boundOnNotification);
+        this.log(`Subscribed to notifications on 0x${notifyChar.uuid.slice(4, 8).toUpperCase()}.`);
       } catch (notifyErr) {
         this.log(
-          `Note: Could not enable notifications (${
+          `Note: Could not enable notifications on 0x${notifyChar.uuid.slice(4, 8).toUpperCase()} (${
             notifyErr instanceof Error ? notifyErr.message : String(notifyErr)
           })`
         );
       }
     }
+
+    const activeProto = this.resolvedProtocol;
+    const protoLabel =
+      activeProto === 'cat'
+        ? 'Cat / FunPrint (0x5178)'
+        : activeProto === 'luckAiYin'
+          ? 'Fichero / AiYin (FE01 + GS v 0)'
+          : 'Fichero / LuckPrinter (F103 + GS v 0)';
+    this.log(`Active protocol: ${protoLabel} (mode: ${this.settings.protocol})`);
 
     this.setConnectionState('connected');
     this.log(`Printer '${displayName}' is connected and ready to print!`);
@@ -392,6 +471,13 @@ export class CatPrinterService {
         this._boundOnNotification
       );
       this._notifyCharacteristic = null;
+    }
+    if (this._extraNotifyCharacteristic) {
+      this._extraNotifyCharacteristic.removeEventListener(
+        'characteristicvaluechanged',
+        this._boundOnNotification
+      );
+      this._extraNotifyCharacteristic = null;
     }
     if (this._device) {
       this._device.removeEventListener('gattserverdisconnected', this._boundOnDisconnected);
@@ -409,6 +495,7 @@ export class CatPrinterService {
     const name = this._device?.name || 'Printer';
     this._writeCharacteristic = null;
     this._notifyCharacteristic = null;
+    this._extraNotifyCharacteristic = null;
     this._server = null;
     this.setConnectionState('disconnected');
     this.log(`Disconnected from '${name}'.`);
@@ -459,10 +546,56 @@ export class CatPrinterService {
     this.setConnectionState('printing');
     this.setProgress(0);
     this._isPrintingCancelled = false;
-    this.log(`Starting print job (${lines.length} lines)...`);
+
+    const activeProtocol = this.resolvedProtocol;
+    this.log(`Starting print job (${lines.length} lines, protocol=${activeProtocol})...`);
 
     try {
-      // 1. Send initialization handshake
+      if (activeProtocol === 'luckLujiang' || activeProtocol === 'luckAiYin') {
+        const variant = this.getLuckVariant(activeProtocol);
+        const density = LuckPrinterCommand.energyLevelToDensity(energyLevel);
+        const job = LuckPrinterCommand.buildPrintJob({
+          lines,
+          variant,
+          density,
+          feedAfterPrint: feedAfter,
+          feedDots: feedAmount,
+        });
+
+        for (const packet of job.initPackets) {
+          await this.writePacket(packet);
+          await sleep(20);
+        }
+
+        const totalChunks = Math.max(1, job.rasterChunks.length);
+        let chunksSent = 0;
+        for (const chunk of job.rasterChunks) {
+          if (this._isPrintingCancelled) {
+            this.log('Print job cancelled by user.');
+            await this.writePacket(LuckPrinterCommand.stopPrinter(variant));
+            this.setConnectionState('connected');
+            return;
+          }
+
+          await this.writePacket(chunk);
+          chunksSent += 1;
+          this.setProgress(chunksSent / totalChunks);
+          await sleep(lineDelayMs);
+        }
+
+        for (const packet of job.finishPackets) {
+          await this.writePacket(packet);
+          await sleep(50);
+        }
+        await sleep(150);
+
+        this.setProgress(1.0);
+        this.setConnectionState('connected');
+        this.log('Print job completed successfully!');
+        return;
+      }
+
+      // 1. Send initialization handshake (Cat / FunPrint 0x5178)
       const initPackets = CatPrinterCommand.initializationSequence(energyLevel);
       for (const packet of initPackets) {
         await this.writePacket(packet.serialize());
@@ -542,6 +675,24 @@ export class CatPrinterService {
     }
 
     const { feedMode, feedAmount, lineDelayMs } = this.settings;
+    const activeProtocol = this.resolvedProtocol;
+
+    if (activeProtocol === 'luckLujiang' || activeProtocol === 'luckAiYin') {
+      const variant = this.getLuckVariant(activeProtocol);
+      this.log(`Feeding paper forward (${feedAmount} dots via ESC J)...`);
+      await this.writePacket(LuckPrinterCommand.wakeUp());
+      await sleep(20);
+      await this.writePacket(LuckPrinterCommand.enablePrinter(variant));
+      await sleep(20);
+      for (const packet of LuckPrinterCommand.feedDots(feedAmount)) {
+        await this.writePacket(packet);
+        await sleep(50);
+      }
+      await this.writePacket(LuckPrinterCommand.stopPrinter(variant));
+      this.log('Paper fed.');
+      return;
+    }
+
     this.log(`Feeding paper forward (${feedAmount} ${feedMode === 'blankLines' ? 'lines' : 'steps'})...`);
 
     if (feedMode === 'blankLines') {
@@ -567,6 +718,12 @@ export class CatPrinterService {
       return;
     }
 
+    const activeProtocol = this.resolvedProtocol;
+    if (activeProtocol === 'luckLujiang' || activeProtocol === 'luckAiYin') {
+      this.log('Note: Reverse paper retract is not supported on Fichero / LuckPrinter hardware.');
+      return;
+    }
+
     const { retractAmount } = this.settings;
     this.log(`Retracting paper by ${retractAmount} steps...`);
     const retractPacket = CatPrinterCommand.retractPaper(retractAmount).serialize();
@@ -580,6 +737,23 @@ export class CatPrinterService {
   public async advanceLabelNow(pitchDots: number = 184): Promise<void> {
     if (this._connectionState !== 'connected' || !this._writeCharacteristic) {
       this.log('Cannot advance: Printer is not connected.');
+      return;
+    }
+
+    const activeProtocol = this.resolvedProtocol;
+    if (activeProtocol === 'luckLujiang' || activeProtocol === 'luckAiYin') {
+      const variant = this.getLuckVariant(activeProtocol);
+      this.log(`Advancing 1 label pitch (${pitchDots} dots via ESC J)...`);
+      await this.writePacket(LuckPrinterCommand.wakeUp());
+      await sleep(20);
+      await this.writePacket(LuckPrinterCommand.enablePrinter(variant));
+      await sleep(20);
+      for (const packet of LuckPrinterCommand.feedDots(pitchDots)) {
+        await this.writePacket(packet);
+        await sleep(50);
+      }
+      await this.writePacket(LuckPrinterCommand.stopPrinter(variant));
+      this.log('Advanced 1 label pitch.');
       return;
     }
 
