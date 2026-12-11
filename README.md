@@ -33,6 +33,7 @@ CatPrint supports **58mm / 2-inch** portable BLE thermal printers (384 dots per 
 | **iPrint & Cat Printers** | `GB01`, `GB02`, `GB03`, `GT01`, `YT01` | `GB01`, `GB02`, `GB03`, `GT01`, `YT01`, `CAT-xxxx` | Hardware Command `0xA1` or Blank Lines |
 | **WalkPrint Series** | `WalkPrint`, `X5`, `X6` | `WalkPrint`, `WALK` | Hardware Command `0xA1` or Blank Lines |
 | **Fichero / Crafts&Co** | `FICHERO CRAFTS&CO\|4777` *(LuckPrinter / AiYin)* | `FICHERO CRAFTS&CO\|4777`, `FICHERO...`, `CRAFTS...` | Auto-Detect (`FF00`/`FF02`, Lujiang `F103` or AiYin `FE01`) |
+| **Phomemo** | `M02 Pro` | `M02 Pro` | Configurable in UI |
 | **Generic 58mm BLE Printers** | Any 384-dot thermal printer utilizing `AE30`/`AF30` or `FF00` services | Prefix `PRINT`, `Print`, `BLE_...` | Configurable in UI |
 
 ### BLE Technical Specifications

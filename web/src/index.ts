@@ -19,6 +19,16 @@ export {
   type LuckPrintJobOptions,
 } from './protocol/luckPrinterCommand.ts';
 export {
+  MXW01_BYTES_PER_LINE,
+  MXW01_DEFAULT_INTENSITY,
+  MXW01_MIN_ROWS,
+  Mxw01Command,
+  Mxw01CommandId,
+  Mxw01Packet,
+  type Mxw01PrintJob,
+  type Mxw01PrintJobOptions,
+} from './protocol/mxw01Command.ts';
+export {
   evaluatePaperFit,
   getGapInDots,
   getHeightInDots,
