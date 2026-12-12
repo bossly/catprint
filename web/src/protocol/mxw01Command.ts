@@ -1,5 +1,5 @@
 import { calculateCRC8 } from './crc8.ts';
-import { chunkBytes, lsbLinesToMsbRaster } from './luckPrinterCommand.ts';
+import { chunkBytes } from './luckPrinterCommand.ts';
 
 /**
  * Protocol encoder for MXW01 BLE thermal printers communicating over
@@ -15,7 +15,7 @@ import { chunkBytes, lsbLinesToMsbRaster } from './luckPrinterCommand.ts';
  * - Terminator: 0xFF
  *
  * Raster Data (`0xAE03`):
- * - Raw 1-bpp MSB-first rows (48 bytes / 384 dots per row, `0x80` = leftmost pixel),
+ * - Raw 1-bpp LSB-first rows (48 bytes / 384 dots per row, `0x01` = leftmost pixel),
  *   padded to at least `MXW01_MIN_ROWS` (90) rows.
  */
 
@@ -103,14 +103,14 @@ export const Mxw01Command = {
 
   /**
    * Maps CatPrint's 16-bit `energyLevel` slider (`0x2000..0xFFFF`) to a safe
-   * MXW01 thermal intensity (`40..130`, with `0x7000` -> `77` and `0x9000` -> `93`).
+   * MXW01 thermal intensity (`60..145`, with default `0x7000` -> `90`, near `0x5D`).
    */
   energyLevelToIntensity(energyLevel: number): number {
     const minEnergy = 0x2000;
     const maxEnergy = 0xffff;
     const clamped = Math.max(minEnergy, Math.min(maxEnergy, energyLevel));
     const ratio = (clamped - minEnergy) / (maxEnergy - minEnergy);
-    return Math.round(45 + ratio * 85); // 45..130
+    return Math.round(60 + ratio * 85); // 60..145
   },
 
   /** `0xA9`: Initiate raster print job for `totalRows` (1-bpp mode `0x30`) */
@@ -133,7 +133,7 @@ export const Mxw01Command = {
    * Builds a complete MXW01 print job:
    * - appends optional trailing blank rows for paper feed,
    * - pads to at least `minRows` (90) blank rows,
-   * - converts LSB-first lines to MSB-first raster chunks for `0xAE03`.
+   * - packs LSB-first lines into contiguous raster chunks for `0xAE03`.
    */
   buildPrintJob(options: Mxw01PrintJobOptions): Mxw01PrintJob {
     const bytesPerLine = options.bytesPerLine ?? MXW01_BYTES_PER_LINE;
@@ -152,8 +152,17 @@ export const Mxw01Command = {
       paddedLines.push(blankLine);
     }
 
-    const msbRaster = lsbLinesToMsbRaster(paddedLines, bytesPerLine);
-    const rasterChunks = chunkBytes(msbRaster, chunkSize);
+    const raster = new Uint8Array(paddedLines.length * bytesPerLine);
+    for (let row = 0; row < paddedLines.length; row++) {
+      const line = paddedLines[row];
+      if (line.length !== bytesPerLine) {
+        throw new Error(
+          `Thermal print line must be exactly ${bytesPerLine} bytes (${bytesPerLine * 8} dots), got ${line.length}`
+        );
+      }
+      raster.set(line, row * bytesPerLine);
+    }
+    const rasterChunks = chunkBytes(raster, chunkSize);
 
     return {
       totalRows: paddedLines.length,

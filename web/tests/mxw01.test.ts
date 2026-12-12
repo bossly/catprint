@@ -77,14 +77,14 @@ describe('Mxw01Protocol (0x2221 + AE03)', () => {
   });
 
   it('maps 16-bit energyLevel into safe MXW01 intensity range', () => {
-    expect(Mxw01Command.energyLevelToIntensity(0x2000)).toBe(45);
-    expect(Mxw01Command.energyLevelToIntensity(0x7000)).toBeGreaterThanOrEqual(70);
-    expect(Mxw01Command.energyLevelToIntensity(0xffff)).toBe(130);
+    expect(Mxw01Command.energyLevelToIntensity(0x2000)).toBe(60);
+    expect(Mxw01Command.energyLevelToIntensity(0x7000)).toBe(90);
+    expect(Mxw01Command.energyLevelToIntensity(0xffff)).toBe(145);
   });
 
-  it('pads short jobs to MXW01_MIN_ROWS (90) and converts LSB-first lines to MSB-first raster', () => {
+  it('pads short jobs to MXW01_MIN_ROWS (90) and preserves LSB-first raster byte order', () => {
     const line0 = new Uint8Array(48);
-    line0[0] = 0x01; // pixel 0 -> MSB 0x80
+    line0[0] = 0x01; // pixel 0 -> LSB 0x01
 
     const job = Mxw01Command.buildPrintJob({
       lines: [line0],
@@ -97,7 +97,7 @@ describe('Mxw01Protocol (0x2221 + AE03)', () => {
     expect(job.initPackets.length).toBe(2);
     expect(job.printRequestPacket[6]).toBe(90);
     expect(job.rasterChunks.reduce((sum, c) => sum + c.length, 0)).toBe(90 * 48);
-    expect(job.rasterChunks[0][0]).toBe(0x80);
+    expect(job.rasterChunks[0][0]).toBe(0x01);
   });
 
   it('appends trailing feedRows when feedAfterPrint is enabled', () => {
@@ -160,9 +160,9 @@ describe('Mxw01Protocol (0x2221 + AE03)', () => {
     expect(ae01.writes.map((w) => w[2])).toEqual([0xa1, 0xa2, 0xa9, 0xad]);
     expect(ae01.writes.every((w) => w[0] === 0x22 && w[1] === 0x21)).toBe(true);
 
-    // Raster data (90 rows * 48 bytes = 4320 bytes, MSB-first) goes to AE03
+    // Raster data (90 rows * 48 bytes = 4320 bytes, LSB-first) goes to AE03
     const totalRasterBytes = ae03.writes.reduce((sum, w) => sum + w.length, 0);
     expect(totalRasterBytes).toBe(90 * 48);
-    expect(ae03.writes[0][0]).toBe(0x80);
+    expect(ae03.writes[0][0]).toBe(0x01);
   });
 });
