@@ -7,6 +7,7 @@ import {
   PaperPresets,
 } from '../src/engine/paperSize.ts';
 import {
+  assembleMultiCopyLines,
   assembleStickerLines,
   BYTES_PER_LINE,
   generateTestPatternLines,
@@ -161,6 +162,59 @@ describe('PaperSize & ThermalRenderer (Web)', () => {
       advanceToNextLabel: true,
     });
     expect(negOffsetAssembled.length).toBe(156);
+  });
+
+  it('assembles multiple sticker copies with intermediate gap advances and continuous roll separators', () => {
+    const sticker = PaperPresets.sticker52x15; // 120 dots height, 64 dots gap, 184 dots pitch
+    const dummyLine = new Uint8Array(BYTES_PER_LINE).fill(0xff);
+    const content60 = Array.from({ length: 60 }, () => dummyLine);
+
+    // 5 sticker copies with advanceToNextLabel=true -> 5 * 184 = 920 lines
+    const fiveStickers = assembleMultiCopyLines({
+      contentLines: content60,
+      paperSize: sticker,
+      copies: 5,
+      verticalAlignment: 'top',
+      advanceToNextLabel: true,
+    });
+    expect(fiveStickers.length).toBe(5 * 184);
+    expect(fiveStickers[0]).toEqual(dummyLine);
+    expect(fiveStickers[184]).toEqual(dummyLine);
+    expect(fiveStickers[4 * 184]).toEqual(dummyLine);
+    expect(isBlankLine(fiveStickers[120])).toBe(true);
+
+    // 3 sticker copies with advanceToNextLabel=false -> intermediate gaps kept, final gap omitted (2 * 184 + 120 = 488)
+    const threeStickersNoFinalGap = assembleMultiCopyLines({
+      contentLines: content60,
+      paperSize: sticker,
+      copies: 3,
+      verticalAlignment: 'top',
+      advanceToNextLabel: false,
+    });
+    expect(threeStickersNoFinalGap.length).toBe(2 * 184 + 120);
+
+    // 3 continuous roll copies with 20-line blank separator -> 3 * 10 + 2 * 20 = 70 lines
+    const content10 = Array.from({ length: 10 }, () => dummyLine);
+    const threeReceipts = assembleMultiCopyLines({
+      contentLines: content10,
+      paperSize: PaperPresets.continuous57,
+      copies: 3,
+      separatorBlankLines: 20,
+    });
+    expect(threeReceipts.length).toBe(70);
+    expect(threeReceipts[0]).toEqual(dummyLine);
+    expect(isBlankLine(threeReceipts[10])).toBe(true);
+    expect(isBlankLine(threeReceipts[29])).toBe(true);
+    expect(threeReceipts[30]).toEqual(dummyLine);
+
+    // Clamping invalid/low copies (0 -> 1)
+    const clampedCopy = assembleMultiCopyLines({
+      contentLines: content10,
+      paperSize: PaperPresets.continuous57,
+      copies: 0,
+      separatorBlankLines: 20,
+    });
+    expect(clampedCopy.length).toBe(10);
   });
 
   it('generates hardware test pattern lines', () => {

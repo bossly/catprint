@@ -41,6 +41,7 @@ export {
   type PaperSize,
 } from './engine/paperSize.ts';
 export {
+  assembleMultiCopyLines,
   assembleStickerLines,
   BYTES_PER_LINE,
   canvasToThermalLines,

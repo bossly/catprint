@@ -267,6 +267,67 @@ export function assembleStickerLines(params: {
 }
 
 /**
+ * Repeats assembled sticker or continuous-roll lines for `copies` (clamped to 1..99).
+ * Intermediate sticker copies always advance across the inter-label gap; the final copy
+ * honors `advanceToNextLabel`. Continuous-roll copies are separated by `separatorBlankLines`.
+ */
+export function assembleMultiCopyLines(params: {
+  contentLines: ReadonlyArray<Uint8Array>;
+  paperSize: PaperSize;
+  copies: number;
+  verticalAlignment?: VerticalAlignmentMode;
+  topOffsetDots?: number;
+  advanceToNextLabel?: boolean;
+  advanceAdjustmentDots?: number;
+  separatorBlankLines?: number;
+}): Uint8Array[] {
+  const {
+    contentLines,
+    paperSize,
+    copies,
+    verticalAlignment = 'top',
+    topOffsetDots = 0,
+    advanceToNextLabel = true,
+    advanceAdjustmentDots = 0,
+    separatorBlankLines = 0,
+  } = params;
+
+  const safeCopies = Number.isFinite(copies)
+    ? Math.max(1, Math.min(99, Math.round(copies)))
+    : 1;
+  const result: Uint8Array[] = [];
+
+  if (paperSize.kind === 'sticker') {
+    for (let i = 0; i < safeCopies; i++) {
+      const isLast = i === safeCopies - 1;
+      const copyLines = assembleStickerLines({
+        contentLines,
+        paperSize,
+        verticalAlignment,
+        topOffsetDots,
+        advanceToNextLabel: isLast ? advanceToNextLabel : true,
+        advanceAdjustmentDots,
+      });
+      result.push(...copyLines);
+    }
+    return result;
+  }
+
+  const gapCount = Number.isFinite(separatorBlankLines)
+    ? Math.max(0, Math.round(separatorBlankLines))
+    : 0;
+  for (let i = 0; i < safeCopies; i++) {
+    if (i > 0 && gapCount > 0) {
+      for (let g = 0; g < gapCount; g++) {
+        result.push(new Uint8Array(BYTES_PER_LINE));
+      }
+    }
+    result.push(...contentLines);
+  }
+  return result;
+}
+
+/**
  * Resolves CSS font-family stack matching the Swift font options.
  */
 function resolveFontFamily(fontName: string): string {

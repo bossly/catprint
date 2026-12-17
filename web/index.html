@@ -277,6 +277,21 @@
             <progress id="print-progress-bar" max="100" value="0"></progress>
           </div>
 
+          <div class="field-row">
+            <label for="input-copies" class="field-label">Copies:</label>
+            <input
+              id="input-copies"
+              type="number"
+              class="input-sm"
+              min="1"
+              max="99"
+              step="1"
+              value="1"
+              inputmode="numeric"
+              aria-label="Number of copies to print"
+            />
+          </div>
+
           <button id="btn-print-main" type="button" class="btn btn-primary btn-lg btn-block">
             <span aria-hidden="true">🖨️</span>
             <span id="btn-print-main-label">Print Sticker (52×15mm)</span>

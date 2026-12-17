@@ -8,7 +8,7 @@ import {
   type PaperSize,
 } from './engine/paperSize.ts';
 import {
-  assembleStickerLines,
+  assembleMultiCopyLines,
   canvasToThermalLines,
   createDefaultTypography,
   fitTypographyToHeight,
@@ -69,6 +69,10 @@ function formatTodayDate(): string {
   return `${dd}.${mm}.${yyyy}`;
 }
 
+function formatCopiesSuffix(count: number): string {
+  return count > 1 ? ` × ${count}` : '';
+}
+
 export function initCatPrintApp(): void {
   const service = new CatPrinterService();
 
@@ -83,6 +87,7 @@ export function initCatPrintApp(): void {
   let stickerVerticalAlignment: VerticalAlignmentMode = 'top';
   let trimTopMargin = true;
   let advanceToNextSticker = true;
+  let printCopies = 1;
   let loadedPhotoImage: HTMLImageElement | null = null;
   let generatedLines: Uint8Array[] = [];
 
@@ -205,6 +210,7 @@ export function initCatPrintApp(): void {
   const progressLabel = getEl<HTMLSpanElement>('progress-label');
   const printProgressBar = getEl<HTMLProgressElement>('print-progress-bar');
   const btnCancelPrint = getEl<HTMLButtonElement>('btn-cancel-print');
+  const inputCopies = getEl<HTMLInputElement>('input-copies');
   const btnPrintMain = getEl<HTMLButtonElement>('btn-print-main');
   const btnPrintMainLabel = getEl<HTMLSpanElement>('btn-print-main-label');
   const btnPrintDate = getEl<HTMLButtonElement>('btn-print-date');
@@ -342,7 +348,10 @@ export function initCatPrintApp(): void {
       btn.setAttribute('aria-pressed', String(active));
     });
 
-    btnPrintDateLabel.textContent = `Print Current Date (${formatTodayDate()})`;
+    if (document.activeElement !== inputCopies) {
+      inputCopies.value = String(printCopies);
+    }
+    btnPrintDateLabel.textContent = `Print Current Date (${formatTodayDate()})${formatCopiesSuffix(printCopies)}`;
   }
 
   function updatePreview(): void {
@@ -381,7 +390,7 @@ export function initCatPrintApp(): void {
       )} × ${Math.round(heightMm)} mm)`;
       btnPrintMainLabel.textContent = `Print Sticker (${Math.round(paper.widthMm)}×${Math.round(
         heightMm
-      )}mm)`;
+      )}mm)${formatCopiesSuffix(printCopies)}`;
 
       pitchSummary.textContent = `Pitch: ${Math.round(
         heightMm + stickerGapMm
@@ -415,7 +424,7 @@ export function initCatPrintApp(): void {
       }
     } else {
       previewTitle.textContent = `CONTINUOUS RECEIPT PREVIEW (384px / 57mm)`;
-      btnPrintMainLabel.textContent = `Print Receipt (${lines.length} lines)`;
+      btnPrintMainLabel.textContent = `Print Receipt (${lines.length} lines)${formatCopiesSuffix(printCopies)}`;
       stickerCardFrame.classList.add('continuous-mode');
       stickerCardFrame.style.minHeight = `${Math.max(60, lines.length)}px`;
       stickerCardFrame.style.justifyContent = 'flex-start';
@@ -891,21 +900,19 @@ export function initCatPrintApp(): void {
     if (!connected) return;
 
     const paper = getCurrentPaper();
-    let linesToSend: Uint8Array[];
-    let feedAfterPrint: boolean;
+    const feedAfterPrint = paper.kind !== 'sticker';
+    const linesToSend = assembleMultiCopyLines({
+      contentLines: generatedLines,
+      paperSize: paper,
+      copies: printCopies,
+      verticalAlignment: stickerVerticalAlignment,
+      topOffsetDots: Math.round(topOffsetMm * 8),
+      advanceToNextLabel: advanceToNextSticker,
+      separatorBlankLines: service.settings.feedAmount,
+    });
 
-    if (paper.kind === 'sticker') {
-      feedAfterPrint = false; // Sticker assembly handles exact pitch & gap advance
-      linesToSend = assembleStickerLines({
-        contentLines: generatedLines,
-        paperSize: paper,
-        verticalAlignment: stickerVerticalAlignment,
-        topOffsetDots: Math.round(topOffsetMm * 8),
-        advanceToNextLabel: advanceToNextSticker,
-      });
-    } else {
-      feedAfterPrint = true;
-      linesToSend = generatedLines;
+    if (printCopies > 1) {
+      service.log(`Preparing ${printCopies} copies...`);
     }
 
     try {
@@ -946,21 +953,19 @@ export function initCatPrintApp(): void {
     const connected = await ensureConnectedForPrint();
     if (!connected) return;
 
-    let linesToSend: Uint8Array[];
-    let feedAfterPrint: boolean;
+    const feedAfterPrint = paper.kind !== 'sticker';
+    const linesToSend = assembleMultiCopyLines({
+      contentLines: rawLines,
+      paperSize: paper,
+      copies: printCopies,
+      verticalAlignment: 'center',
+      topOffsetDots: Math.round(topOffsetMm * 8),
+      advanceToNextLabel: true,
+      separatorBlankLines: service.settings.feedAmount,
+    });
 
-    if (paper.kind === 'sticker') {
-      feedAfterPrint = false;
-      linesToSend = assembleStickerLines({
-        contentLines: rawLines,
-        paperSize: paper,
-        verticalAlignment: 'center',
-        topOffsetDots: Math.round(topOffsetMm * 8),
-        advanceToNextLabel: true,
-      });
-    } else {
-      feedAfterPrint = true;
-      linesToSend = rawLines;
+    if (printCopies > 1) {
+      service.log(`Preparing ${printCopies} copies...`);
     }
 
     try {
@@ -983,6 +988,23 @@ export function initCatPrintApp(): void {
     } catch {
       // Error logged in service
     }
+  });
+
+  inputCopies.addEventListener('input', () => {
+    const parsed = Number.parseInt(inputCopies.value, 10);
+    if (Number.isFinite(parsed)) {
+      printCopies = Math.max(1, Math.min(99, parsed));
+      syncControlsFromState();
+      updatePreview();
+    }
+  });
+
+  inputCopies.addEventListener('change', () => {
+    const parsed = Number.parseInt(inputCopies.value, 10);
+    printCopies = Number.isFinite(parsed) ? Math.max(1, Math.min(99, parsed)) : 1;
+    inputCopies.value = String(printCopies);
+    syncControlsFromState();
+    updatePreview();
   });
 
   btnCancelPrint.addEventListener('click', () => {
