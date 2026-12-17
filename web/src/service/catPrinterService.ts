@@ -375,7 +375,6 @@ export class CatPrinterService {
     this._extraNotifyCharacteristic = null;
 
     let hasAe01 = false;
-    let hasAe03 = false;
     let hasFf02 = false;
 
     for (const char of characteristics) {
@@ -394,7 +393,6 @@ export class CatPrinterService {
           }).`
         );
       } else if (uuidLower === CatPrinterService.CHAR_UUID_AE03 || uuidLower.includes('ae03')) {
-        hasAe03 = true;
         this._dataWriteCharacteristic = char;
         this._preferDataWriteWithoutResponse = Boolean(char.properties.writeWithoutResponse);
         this.log(
@@ -445,7 +443,9 @@ export class CatPrinterService {
       (isFicheroName && !hasAe01)
     ) {
       this._detectedProtocol = 'luckLujiang';
-    } else if (hasAe01 && (hasAe03 || isMxw01Name)) {
+    } else if (hasAe01 && isMxw01Name) {
+      // Classic Cat/FunPrint printers (e.g. MX06, GB01) use the same JieLi AE30 GATT table
+      // and also expose 0xAE03, so AE03 presence alone must not trigger MXW01 auto-detection.
       this._detectedProtocol = 'mxw01';
     } else {
       this._detectedProtocol = 'cat';
